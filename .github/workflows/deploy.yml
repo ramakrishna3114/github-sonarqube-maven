@@ -54,10 +54,10 @@ jobs:
         run: |
           cd backend
           mvn sonar:sonar \
-              -Dsonar.projectKey=sweety \
-               -Dsonar.host.url=http://44.201.139.34:9000 \
-               -Dsonar.login=first
-
+               -Dsonar.projectKey=sweety \
+                -Dsonar.host.url=http://44.201.139.34:9000 \
+                -Dsonar.login=435b6c63eda69cf226ad261e6da56f9ccc5b8bce
+  
       ################################################
       # Build Backend
       ################################################
