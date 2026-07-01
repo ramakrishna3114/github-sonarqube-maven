@@ -1,1 +1,107 @@
+name: Full Stack Deployment using OIDC + SSM
 
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+
+      ################################################
+      # Checkout Application Repository
+      ################################################
+      - name: Checkout Application Repository
+        uses: actions/checkout@v4
+        with:
+          repository: CloudTechDevOps/Java-springboot-project
+          ref: main
+
+      ################################################
+      # Build Frontend
+      ################################################
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build Frontend
+        run: |
+          cd frontend
+          python -m venv venv
+          source venv/bin/activate
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      ################################################
+      # Set up Java
+      ################################################
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      ################################################
+      # SonarQube Scan
+      ################################################
+      - name: SonarQube Scan
+        run: |
+          cd backend
+          mvn sonar:sonar \
+            -Dsonar.projectKey=sweety \
+            -Dsonar.host.url=http://44.201.139.34:9000 \
+            -Dsonar.login=first
+
+      ################################################
+      # Build Backend
+      ################################################
+      - name: Build Backend
+        run: |
+          cd backend
+          mvn clean package -DskipTests
+
+      ################################################
+      # Configure AWS using OIDC
+      ################################################
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::542622959484:role/cicd-rama
+          aws-region: us-east-1
+
+      ################################################
+      # Deploy via SSM
+      ################################################
+      - name: Deploy Application via SSM
+        run: |
+          aws ssm send-command \
+            --instance-ids i-08942bb09ebf824f1 \
+            --document-name "AWS-RunShellScript" \
+            --comment "Full Stack Deployment" \
+            --parameters 'commands=[
+              "set -e",
+              "cd /home/ec2-user",
+
+              "if [ ! -d Java-springboot-project ]; then git clone https://github.com/CloudTechDevOps/Java-springboot-project.git; else cd Java-springboot-project && git reset --hard && git pull origin main && cd ..; fi",
+
+              "cd Java-springboot-project",
+
+              "cd frontend",
+              "if [ ! -d venv ]; then python3 -m venv venv; fi",
+              "venv/bin/python -m pip install --upgrade pip",
+              "venv/bin/pip install -r requirements.txt",
+              "pkill -f streamlit || true",
+              "nohup venv/bin/python -m streamlit run app.py --server.address=0.0.0.0 --server.port=8501 > streamlit.log 2>&1 &",
+
+              "cd ../backend",
+              "mvn clean package -DskipTests",
+              "JAR=$(ls target/*.jar | head -n 1)",
+              "pkill -f \"java -jar\" || true",
+              "nohup java -jar $JAR > backend.log 2>&1 &"
+            ]'
